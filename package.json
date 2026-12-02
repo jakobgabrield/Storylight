@@ -11,13 +11,17 @@
     "db:migrate": "prisma migrate dev --schema packages/database/prisma/schema.prisma",
     "seed": "bun run packages/database/prisma/seed.ts",
     "dev:mcp": "bun run packages/mcp-server/src/index.ts",
+    "dev:trigger": "bun run --filter @storylight/tasks dev",
+    "character-sheet": "bun run scripts/character-sheet.ts",
     "demo": "bun run scripts/demo.ts",
+    "live-story": "bun run scripts/live-story.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@prisma/client": "6.19.3",
     "@storylight/core": "workspace:*",
-    "@storylight/database": "workspace:*"
+    "@storylight/database": "workspace:*",
+    "@storylight/tasks": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.1.0",

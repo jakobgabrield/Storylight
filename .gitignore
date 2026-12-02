@@ -7,3 +7,4 @@ dist
 *.log
 storage
 packages/database/src/generated
+.trigger

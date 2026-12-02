@@ -1,13 +1,29 @@
 import { Prisma, prisma } from "@storylight/database";
 import type { Scope } from "../auth";
-import { briefSchema, imageProvider, storyDraftSchema, textProvider, type Brief } from "../providers";
+import { StoryBriefError, reviewDraft } from "../checks";
+import {
+  briefSchema,
+  imageProvider,
+  storyDraftSchema,
+  textProvider,
+  type Brief,
+  type CharacterCard,
+} from "../providers";
 import { readStorage, writeStorage } from "../storage";
-import { composeBrief, logJob } from "./context";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { characterCard, composeBrief, logJob } from "./context";
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage, type PDFImage } from "pdf-lib";
 
-function violates(text: string, phrases: string[]) {
-  const lower = text.toLowerCase();
-  return phrases.find((phrase) => phrase.trim() && lower.includes(phrase.trim().toLowerCase()));
+export { StoryBriefError } from "../checks";
+
+function illustrationPrompt(scenePrompt: string, character: CharacterCard) {
+  return [
+    scenePrompt,
+    `${character.name}: ${character.bibleText}`,
+    `Colors: ${character.signatureColors.join(", ")}.`,
+    `Mark: ${character.distinctiveMark}.`,
+    `Age: ${character.ageStage}. Outfit: ${character.outfit}. Height: ${character.heightNote}.`,
+    "No text in the image.",
+  ].join(" ");
 }
 
 async function requireStory(scope: Scope, storyId: string) {
@@ -98,13 +114,35 @@ export async function generateStory(scope: Scope, briefInput: Brief) {
   });
 
   try {
-    const result = await textProvider().generate(brief);
-    const banned = [...brief.child.avoidTopics, ...brief.avoidPatterns];
-    const combined = result.draft.scenes.map((scene) => scene.text).join("\n");
-    const hit = violates(combined, banned);
+    let result = await textProvider().generate(brief);
+    await logJob(scope, {
+      storyId: story.id,
+      step: "story_text",
+      model: result.model,
+      costCents: result.costCents,
+    });
+    let problem = reviewDraft(result.draft, brief);
 
-    if (hit) {
-      throw new Error(`Story included something to avoid: ${hit}`);
+    if (problem) {
+      const repair: Brief = {
+        ...brief,
+        parentNotes: [brief.parentNotes, `Rewrite. The previous draft failed because: ${problem}`]
+          .filter(Boolean)
+          .join("\n"),
+      };
+      result = await textProvider().generate(repair);
+      await logJob(scope, {
+        storyId: story.id,
+        step: "story_text",
+        model: result.model,
+        costCents: result.costCents,
+        meta: { rewrite: true },
+      });
+      problem = reviewDraft(result.draft, brief);
+    }
+
+    if (problem) {
+      throw new StoryBriefError(problem);
     }
 
     await prisma.scene.createMany({
@@ -132,12 +170,6 @@ export async function generateStory(scope: Scope, briefInput: Brief) {
     await prisma.story.update({
       where: { id: story.id },
       data: { title: result.draft.title },
-    });
-    await logJob(scope, {
-      storyId: story.id,
-      step: "story_text",
-      model: result.model,
-      costCents: result.costCents,
     });
 
     return getStory(scope, story.id);
@@ -169,11 +201,10 @@ export async function saveStoryDraft(
     lessonId: input.lessonId,
     parentNotes: input.parentNotes,
   });
-  const banned = [...brief.child.avoidTopics, ...brief.avoidPatterns];
-  const hit = violates(draft.scenes.map((scene) => scene.text).join("\n"), banned);
+  const problem = reviewDraft(draft, brief);
 
-  if (hit) {
-    throw new Error(`Draft included something to avoid: ${hit}`);
+  if (problem) {
+    throw new StoryBriefError(problem);
   }
 
   const story = await prisma.story.create({
@@ -221,7 +252,7 @@ export async function generateSceneImage(scope: Scope, storyId: string, sceneId:
 
   const refs = await referencePngs(scope, brief);
   const result = await imageProvider().generate({
-    prompt: scene.imagePrompt,
+    prompt: illustrationPrompt(scene.imagePrompt, character),
     character,
     referencePngs: refs,
   });
@@ -263,13 +294,7 @@ export async function generateCover(scope: Scope, storyId: string) {
 
   const refs = await referencePngs(scope, brief);
   const result = await imageProvider().generate({
-    prompt: [
-      `Cover for "${story.title ?? "Bedtime"}".`,
-      character.bibleText,
-      `Colors: ${character.signatureColors.join(", ")}.`,
-      `Mark: ${character.distinctiveMark}. Outfit: ${character.outfit}.`,
-      "No text in the image.",
-    ].join(" "),
+    prompt: illustrationPrompt(`Cover for "${story.title ?? "Bedtime"}".`, character),
     character,
     referencePngs: refs,
   });
@@ -294,6 +319,48 @@ export async function generateCover(scope: Scope, storyId: string) {
   });
 
   return { storyId: story.id, assetId: asset.id };
+}
+
+export async function generateCharacterSheet(scope: Scope, characterId: string) {
+  const card = await characterCard(scope, characterId);
+  const result = await imageProvider().generate({
+    prompt: illustrationPrompt(
+      "Character reference sheet, full body, plain soft background, one character only.",
+      card,
+    ),
+    character: card,
+    referencePngs: [],
+  });
+  const storageKey = `families/${scope.familyId}/characters/${card.id}/sheet.png`;
+  const path = await writeStorage(storageKey, result.png);
+  const asset = await prisma.asset.create({
+    data: {
+      familyId: scope.familyId,
+      kind: "CHARACTER_REF",
+      storageKey,
+      mimeType: "image/png",
+    },
+  });
+  const version = await prisma.characterVersion.findFirst({
+    where: { characterId: card.id, isCurrent: true },
+  });
+
+  if (!version) {
+    throw new Error("Character has no current version.");
+  }
+
+  await prisma.characterVersion.update({
+    where: { id: version.id },
+    data: { referenceAssetIds: [asset.id] },
+  });
+  await logJob(scope, {
+    step: "character_sheet",
+    model: result.model,
+    costCents: result.costCents,
+    meta: { characterId: card.id, assetId: asset.id },
+  });
+
+  return { characterId: card.id, assetId: asset.id, path };
 }
 
 export async function assembleStory(scope: Scope, storyId: string) {
@@ -333,8 +400,13 @@ export async function assembleStory(scope: Scope, storyId: string) {
   return { storyId: story.id, status: "READY" as const, bundleAssetId: asset.id };
 }
 
-function wrapLine(text: string, font: { widthOfTextAtSize: (text: string, size: number) => number }, size: number, width: number) {
-  const words = text.split(/\s+/);
+const PAGE_WIDTH = 612;
+const PAGE_HEIGHT = 792;
+const PAGE_MARGIN = 56;
+const CONTENT_WIDTH = PAGE_WIDTH - PAGE_MARGIN * 2;
+
+function wrapLine(text: string, font: PDFFont, size: number, width: number) {
+  const words = text.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let current = "";
 
@@ -356,6 +428,47 @@ function wrapLine(text: string, font: { widthOfTextAtSize: (text: string, size: 
   return lines;
 }
 
+function paintPage(page: PDFPage) {
+  page.drawRectangle({
+    x: 0,
+    y: 0,
+    width: PAGE_WIDTH,
+    height: PAGE_HEIGHT,
+    color: rgb(1, 1, 1),
+  });
+}
+
+function drawLines(
+  page: PDFPage,
+  lines: string[],
+  font: PDFFont,
+  size: number,
+  top: number,
+  color: ReturnType<typeof rgb>,
+) {
+  const leading = size + 6;
+  lines.forEach((line, index) => {
+    page.drawText(line, {
+      x: PAGE_MARGIN,
+      y: top - index * leading,
+      size,
+      font,
+      color,
+    });
+  });
+
+  return top - lines.length * leading;
+}
+
+function drawImageBelow(page: PDFPage, image: PDFImage, textBottom: number) {
+  const gap = 24;
+  const available = textBottom - gap - PAGE_MARGIN;
+  const size = Math.min(CONTENT_WIDTH, Math.max(available, 0));
+  const x = PAGE_MARGIN + (CONTENT_WIDTH - size) / 2;
+
+  page.drawImage(image, { x, y: PAGE_MARGIN, width: size, height: size });
+}
+
 export async function exportPdf(scope: Scope, storyId: string) {
   const story = await requireStory(scope, storyId);
 
@@ -363,56 +476,63 @@ export async function exportPdf(scope: Scope, storyId: string) {
     throw new Error("Assemble the story before exporting a PDF.");
   }
 
-  const doc = await PDFDocument.create();
-  const font = await doc.embedFont(StandardFonts.TimesRoman);
-  const titlePage = doc.addPage([612, 792]);
-  titlePage.drawText(story.title ?? "Tonight's story", {
-    x: 56,
-    y: 700,
-    size: 28,
-    font,
-    color: rgb(0.15, 0.15, 0.18),
-    maxWidth: 500,
-  });
-  titlePage.drawText(`For ${story.child.name}`, {
-    x: 56,
-    y: 650,
-    size: 16,
-    font,
-    color: rgb(0.25, 0.25, 0.3),
-  });
-
   const cover = await prisma.asset.findFirst({
     where: { storyId: story.id, familyId: scope.familyId, kind: "COVER" },
     orderBy: { createdAt: "desc" },
   });
 
-  if (cover) {
-    const image = await doc.embedPng(await readStorage(cover.storageKey));
-    titlePage.drawImage(image, { x: 156, y: 280, width: 300, height: 300 });
+  if (!cover) {
+    throw new Error("The story needs a cover image before it can be exported.");
   }
+
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.TimesRoman);
+  const ink = rgb(0.12, 0.12, 0.16);
+  const titlePage = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+  paintPage(titlePage);
+  const titleBottom = drawLines(
+    titlePage,
+    wrapLine(story.title ?? "Tonight's story", font, 28, CONTENT_WIDTH),
+    font,
+    28,
+    720,
+    ink,
+  );
+  const dedicationBottom = drawLines(
+    titlePage,
+    [`For ${story.child.name}`],
+    font,
+    16,
+    titleBottom - 16,
+    rgb(0.25, 0.25, 0.3),
+  );
+  drawImageBelow(titlePage, await doc.embedPng(await readStorage(cover.storageKey)), dedicationBottom);
 
   for (const scene of story.scenes) {
-    const page = doc.addPage([612, 792]);
-    const lines = wrapLine(scene.text, font, 16, 500);
+    const asset = scene.imageAssetId
+      ? await prisma.asset.findFirst({
+          where: { id: scene.imageAssetId, familyId: scope.familyId },
+        })
+      : null;
 
-    lines.forEach((line, index) => {
-      page.drawText(line, { x: 56, y: 730 - index * 22, size: 16, font, color: rgb(0.1, 0.1, 0.12) });
-    });
-
-    if (scene.imageAssetId) {
-      const asset = await prisma.asset.findFirst({
-        where: { id: scene.imageAssetId, familyId: scope.familyId },
-      });
-
-      if (asset) {
-        const image = await doc.embedPng(await readStorage(asset.storageKey));
-        page.drawImage(image, { x: 56, y: 180, width: 500, height: 420 });
-      }
+    if (!asset) {
+      throw new Error(`Scene ${scene.position} is missing an image.`);
     }
+
+    const page = doc.addPage([PAGE_WIDTH, PAGE_HEIGHT]);
+    paintPage(page);
+    const textBottom = drawLines(
+      page,
+      wrapLine(scene.text, font, 16, CONTENT_WIDTH),
+      font,
+      16,
+      730,
+      ink,
+    );
+    drawImageBelow(page, await doc.embedPng(await readStorage(asset.storageKey)), textBottom);
   }
 
-  const bytes = await doc.save();
+  const bytes = await doc.save({ useObjectStreams: false });
   const storageKey = `families/${scope.familyId}/stories/${story.id}/story.pdf`;
   const abs = await writeStorage(storageKey, bytes);
   const asset = await prisma.asset.create({

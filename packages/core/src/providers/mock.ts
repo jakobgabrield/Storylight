@@ -5,6 +5,7 @@ import {
   type ImageProvider,
   type TextProvider,
 } from "./types";
+import { findBlockedWord } from "../checks";
 import { solidPng } from "../storage";
 
 function limitWords(text: string, maxWords: number) {
@@ -18,21 +19,7 @@ function limitWords(text: string, maxWords: number) {
 }
 
 function blocked(brief: Brief) {
-  return [...brief.child.avoidTopics, ...brief.avoidPatterns]
-    .map((item) => item.toLowerCase())
-    .filter(Boolean);
-}
-
-function mentionsBlocked(text: string, patterns: string[]) {
-  const haystack = text.toLowerCase();
-
-  return patterns.some((pattern) =>
-    pattern
-      .toLowerCase()
-      .split(/\s+/)
-      .filter((word) => word.length > 3)
-      .some((word) => haystack.includes(word)),
-  );
+  return [...brief.child.avoidTopics, ...brief.avoidPatterns];
 }
 
 function palette(colors: string[]): [number, number, number] {
@@ -61,7 +48,7 @@ export class MockTextProvider implements TextProvider {
     const lesson = brief.lesson;
     const maxWords = brief.vocabGuidance.maxSentenceWords;
     const patterns = blocked(brief);
-    const boats = mentionsBlocked("boats", patterns)
+    const boats = findBlockedWord("boats", patterns)
       ? `${hero.name} stayed on the path and did not wander.`
       : `${hero.name} waved once at the little boats.`;
     const nervous = brief.parentNotes.trim()

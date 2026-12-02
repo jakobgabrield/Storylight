@@ -1,6 +1,7 @@
 export { hashToken, newApiToken, scopeFromToken } from "./auth";
 export type { Scope } from "./auth";
 export { briefSchema } from "./providers";
+export type { Brief, CharacterCard, StoryDraft } from "./providers";
 export { solidPng, writeStorage } from "./storage";
 export {
   composeBrief,
@@ -29,6 +30,7 @@ export {
 export {
   assembleStory,
   exportPdf,
+  generateCharacterSheet,
   generateCover,
   generateSceneImage,
   generateStory,
@@ -36,4 +38,5 @@ export {
   listStories,
   runTonight,
   saveStoryDraft,
+  StoryBriefError,
 } from "./services/story";

@@ -2,7 +2,12 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { prisma } from "@storylight/database";
-import { hashToken, newApiToken, solidPng, writeStorage } from "@storylight/core";
+import {
+  hashToken,
+  newApiToken,
+  solidPng,
+  writeStorage,
+} from "@storylight/core";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const envPath = resolve(root, ".env");
@@ -23,7 +28,10 @@ function ensureEnv() {
   }
 
   const token = newApiToken();
-  const next = current.replace(/^STORYLIGHT_API_TOKEN=".*"$/m, `STORYLIGHT_API_TOKEN="${token}"`);
+  const next = current.replace(
+    /^STORYLIGHT_API_TOKEN=".*"$/m,
+    `STORYLIGHT_API_TOKEN="${token}"`,
+  );
   writeFileSync(envPath, next);
   process.env.STORYLIGHT_API_TOKEN = token;
   return { token, created: true };
@@ -32,7 +40,8 @@ function ensureEnv() {
 const { token, created } = ensureEnv();
 
 if (!process.env.DATABASE_URL) {
-  process.env.DATABASE_URL = "postgresql://storylight:storylight@localhost:5433/storylight";
+  process.env.DATABASE_URL =
+    "postgresql://storylight:storylight@localhost:5433/storylight";
 }
 
 const user = await prisma.user.upsert({
@@ -52,15 +61,17 @@ await prisma.settings.upsert({
 });
 
 const child =
-  (await prisma.child.findFirst({ where: { familyId: family.id, name: "Mira" } })) ??
+  (await prisma.child.findFirst({
+    where: { familyId: family.id, name: "Mira" },
+  })) ??
   (await prisma.child.create({
     data: {
       familyId: family.id,
-      name: "Mira",
-      birthDate: new Date("2021-06-15T00:00:00.000Z"),
+      name: "Sari",
+      birthDate: new Date("2024-05-15T00:00:00.000Z"),
       vocabLevel: "early",
       avoidTopics: ["monsters", "getting lost"],
-      preferencesJson: { favoriteAnimal: "otter", comfort: "a small light" },
+      preferencesJson: { favoriteAnimal: "dog", comfort: "her sleep sack" },
     },
   }));
 
@@ -71,21 +82,27 @@ await prisma.world.upsert({
     id: "seed-world-harbor",
     familyId: family.id,
     name: "Harbor of Quiet Lights",
-    description: "A still harbor at dusk, with small lamps along the dock and no storms.",
+    description:
+      "A still harbor at dusk, with small lamps along the dock and no storms.",
   },
 });
 
 const lesson =
-  (await prisma.lesson.findFirst({ where: { familyId: family.id, title: "Trying again" } })) ??
+  (await prisma.lesson.findFirst({
+    where: { familyId: family.id, title: "Trying again" },
+  })) ??
   (await prisma.lesson.create({
     data: {
       familyId: family.id,
       title: "Trying again",
-      guidance: "Show one soft miss and one smaller second try. Do not explain the moral.",
+      guidance:
+        "Show one soft miss and one smaller second try. Do not explain the moral.",
     },
   }));
 
-let character = await prisma.character.findUnique({ where: { figureId: "figure_lumen_01" } });
+let character = await prisma.character.findUnique({
+  where: { figureId: "figure_lumen_01" },
+});
 
 if (!character) {
   character = await prisma.character.create({
@@ -137,7 +154,10 @@ if (!current) {
 }
 
 const memory = await prisma.memory.findFirst({
-  where: { familyId: family.id, text: "Mira likes stories that end with the light turned low." },
+  where: {
+    familyId: family.id,
+    text: "Mira likes stories that end with the light turned low.",
+  },
 });
 
 if (!memory) {

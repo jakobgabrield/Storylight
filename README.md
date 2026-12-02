@@ -26,6 +26,16 @@ bun run demo
 
 That composes a brief for the seeded child, writes a story, makes images and a PDF under `storage/`, logs a dislike, and checks that the next brief and story avoid that pattern.
 
+Generation from the MCP server runs on Trigger.dev. In another terminal:
+
+```bash
+bun run dev:trigger
+```
+
+That starts the local worker from `packages/tasks` (project `proj_bpvemqbbxoigoeospqzz`). Add `TRIGGER_SECRET_KEY` from that project's Development API keys before enqueueing a run. The worker uses this machine's Postgres and `storage/` directory.
+
+`bun run character-sheet` writes Lumen's reference image from the bible, with no photo of a child.
+
 To do the same from chat: "Make tonight's story for Mira about trying again." The bedtime-story skill follows `compose_brief`, then text, images, assembly, and PDF.
 
 ## Providers

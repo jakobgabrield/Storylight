@@ -99,9 +99,50 @@ export class OpenAITextProvider implements TextProvider {
   }
 }
 
+const IMAGE_SIZE = "1024x1024";
+
+function imageQuality() {
+  const quality = process.env.OPENAI_IMAGE_QUALITY || "medium";
+
+  if (quality === "low" || quality === "medium" || quality === "high") {
+    return quality;
+  }
+
+  throw new Error("OPENAI_IMAGE_QUALITY must be low, medium, or high.");
+}
+
+function imageCostCents(model: string, size: string, quality: "low" | "medium" | "high") {
+  const dollars: Record<string, Record<string, number>> = {
+    low: { "1024x1024": 0.011, "1024x1536": 0.016, "1536x1024": 0.016 },
+    medium: { "1024x1024": 0.042, "1024x1536": 0.063, "1536x1024": 0.063 },
+    high: { "1024x1024": 0.167, "1024x1536": 0.25, "1536x1024": 0.25 },
+  };
+  const price = dollars[quality]?.[size];
+
+  if (!price || !model.startsWith("gpt-image-1")) {
+    throw new Error(`No image price for ${model} at ${size} ${quality}.`);
+  }
+
+  return Math.max(1, Math.ceil(price * 100));
+}
+
+function assertPng(bytes: Uint8Array) {
+  const png =
+    bytes.length > 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47;
+
+  if (!png) {
+    throw new Error("OpenAI image was not a PNG.");
+  }
+}
+
 export class OpenAIImageProvider implements ImageProvider {
   async generate(request: ImageRequest) {
     const model = process.env.OPENAI_IMAGE_MODEL || "gpt-image-1";
+    const quality = imageQuality();
     const key = imageKey();
     const prompt = [
       request.prompt,
@@ -115,7 +156,9 @@ export class OpenAIImageProvider implements ImageProvider {
       const form = new FormData();
       form.set("model", model);
       form.set("prompt", prompt);
-      form.set("size", "1024x1024");
+      form.set("size", IMAGE_SIZE);
+      form.set("quality", quality);
+      form.set("output_format", "png");
 
       request.referencePngs.forEach((png, index) => {
         form.append(
@@ -130,7 +173,14 @@ export class OpenAIImageProvider implements ImageProvider {
       data = (await openAI("/images/generations", key, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model, prompt, size: "1024x1024", n: 1 }),
+        body: JSON.stringify({
+          model,
+          prompt,
+          size: IMAGE_SIZE,
+          quality,
+          output_format: "png",
+          n: 1,
+        }),
       })) as typeof data;
     }
 
@@ -151,6 +201,12 @@ export class OpenAIImageProvider implements ImageProvider {
       throw new Error("OpenAI returned no image.");
     }
 
-    return { png, model: `openai:${model}`, costCents: 4 };
+    assertPng(png);
+
+    return {
+      png,
+      model: `openai:${model}:${IMAGE_SIZE}:${quality}`,
+      costCents: imageCostCents(model, IMAGE_SIZE, quality),
+    };
   }
 }

@@ -1,12 +1,15 @@
 import { z } from "zod";
 import {
+  runExportStoryPdf,
+  runGenerateCover,
+  runGenerateSceneImage,
+  runGenerateStory,
+  runGenerateStoryText,
+} from "@storylight/tasks";
+import {
   addMemory,
   assembleStory,
   composeBrief,
-  exportPdf,
-  generateCover,
-  generateSceneImage,
-  generateStory,
   getCharacter,
   getChildContext,
   getCurrentEventsContext,
@@ -23,7 +26,6 @@ import {
   logFeedback,
   researchPastStories,
   resolveFigure,
-  runTonight,
   saveStoryDraft,
   updateCharacterVersion,
   updateSettings,
@@ -107,7 +109,7 @@ export const tools: Tool[] = [
     description: "Turn a composed brief into story text and scenes. Call compose_brief first.",
     input: z.object({ brief: briefSchema }),
     handler: (scope, input: { brief: z.infer<typeof briefSchema> }) =>
-      generateStory(scope, input.brief),
+      runGenerateStoryText(scope, input.brief),
   },
   {
     name: "generate_scene_image",
@@ -115,14 +117,14 @@ export const tools: Tool[] = [
     description: "Illustrate one scene. Character bible and reference images are attached.",
     input: z.object({ storyId: z.string(), sceneId: z.string() }),
     handler: (scope, input: { storyId: string; sceneId: string }) =>
-      generateSceneImage(scope, input.storyId, input.sceneId),
+      runGenerateSceneImage(scope, input.storyId, input.sceneId),
   },
   {
     name: "generate_cover",
     title: "Generate cover",
     description: "Illustrate the story cover with the same character references.",
     input: z.object({ storyId: z.string() }),
-    handler: (scope, input: { storyId: string }) => generateCover(scope, input.storyId),
+    handler: (scope, input: { storyId: string }) => runGenerateCover(scope, input.storyId),
   },
   {
     name: "assemble_story",
@@ -150,7 +152,7 @@ export const tools: Tool[] = [
     title: "Export PDF",
     description: "Export an assembled story to a local PDF.",
     input: z.object({ storyId: z.string() }),
-    handler: (scope, input: { storyId: string }) => exportPdf(scope, input.storyId),
+    handler: (scope, input: { storyId: string }) => runExportStoryPdf(scope, input.storyId),
   },
   {
     name: "run_tonight",
@@ -162,7 +164,15 @@ export const tools: Tool[] = [
       lessonId: z.string().optional(),
       parentNotes: z.string().optional(),
     }),
-    handler: (scope, input) => runTonight(scope, input),
+    handler: (
+      scope,
+      input: {
+        childId: string;
+        characterIds: string[];
+        lessonId?: string;
+        parentNotes?: string;
+      },
+    ) => runGenerateStory({ scope, ...input }),
   },
   {
     name: "get_story",
