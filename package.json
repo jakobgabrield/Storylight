@@ -1,0 +1,27 @@
+{
+  "name": "storylight",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.3.14",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "db:generate": "prisma generate --schema packages/database/prisma/schema.prisma",
+    "db:migrate": "prisma migrate dev --schema packages/database/prisma/schema.prisma",
+    "seed": "bun run packages/database/prisma/seed.ts",
+    "dev:mcp": "bun run packages/mcp-server/src/index.ts",
+    "demo": "bun run scripts/demo.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@prisma/client": "6.19.3",
+    "@storylight/core": "workspace:*",
+    "@storylight/database": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.0",
+    "prisma": "^6.19.0",
+    "typescript": "^5"
+  }
+}

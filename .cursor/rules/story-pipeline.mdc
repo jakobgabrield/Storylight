@@ -1,0 +1,33 @@
+---
+description: Rules for generating Story Light bedtime stories with the local MCP
+alwaysApply: true
+---
+
+# Story pipeline
+
+Use the `storylight` MCP tools. Every call is already scoped to one family token.
+
+1. `compose_brief` before any story text.
+2. Then `generate_story`, or `save_story_draft` when writing the story yourself.
+3. `generate_scene_image` once per scene, then `generate_cover`.
+4. `assemble_story`, then `export_pdf`.
+5. After reading the result, `log_feedback` when Jakob reacts. The next brief must include that note.
+
+Character rules:
+
+- Use only the bible, signature colors, distinctive mark, current outfit, and age stage.
+- Do not invent new body traits.
+- Do not change bible, colors, or the distinctive mark when aging a character. Use `update_character_version` for outfit, age stage, and height only.
+- Keep each scene `imagePrompt`. A bad page is regenerated alone.
+
+Story rules:
+
+- Respect vocab guidance and avoid topics.
+- A lesson shows up once, as an action, without a speech about the moral.
+- The last scene is calm. No cliffhanger and no question.
+- Weather or events context is included only when that family has turned it on.
+- Never put raw headlines in a prompt.
+- Do not accept a photo of a child as a character reference.
+- Do not clone a voice.
+
+`run_tonight` is the same path in one call. Prefer the separate tools when inspecting a draft.

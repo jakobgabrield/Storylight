@@ -1,0 +1,291 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum StoryStatus {
+  GENERATING
+  READY
+  FAILED
+}
+
+enum AssetKind {
+  SCENE_IMAGE
+  COVER
+  PDF
+  BUNDLE
+  CHARACTER_REF
+}
+
+enum FeedbackKind {
+  LIKE
+  DISLIKE
+  SAVE
+}
+
+model User {
+  id        String     @id @default(cuid())
+  email     String     @unique
+  name      String
+  createdAt DateTime   @default(now())
+  tokens    ApiToken[]
+  families  Family[]
+}
+
+model ApiToken {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  familyId  String
+  family    Family   @relation(fields: [familyId], references: [id])
+  tokenHash String   @unique
+  label     String
+  createdAt DateTime @default(now())
+}
+
+model Family {
+  id         String      @id @default(cuid())
+  name       String
+  userId     String
+  user       User        @relation(fields: [userId], references: [id])
+  createdAt  DateTime    @default(now())
+  children   Child[]
+  characters Character[]
+  worlds     World[]
+  lessons    Lesson[]
+  memories   Memory[]
+  settings   Settings?
+  stories    Story[]
+  tokens     ApiToken[]
+  assets     Asset[]
+  jobs       GenerationJob[]
+  feedback   Feedback[]
+}
+
+model Child {
+  id              String      @id @default(cuid())
+  familyId        String
+  family          Family      @relation(fields: [familyId], references: [id])
+  name            String
+  birthDate       DateTime
+  vocabLevel      String
+  avoidTopics     String[]
+  preferencesJson Json
+  createdAt       DateTime    @default(now())
+  stories         Story[]
+  vocabWords      VocabWord[]
+  feedback        Feedback[]
+  memories        Memory[]
+
+  @@index([familyId])
+}
+
+model Character {
+  id              String             @id @default(cuid())
+  familyId        String
+  family          Family             @relation(fields: [familyId], references: [id])
+  name            String
+  bibleText       String
+  signatureColors String[]
+  distinctiveMark String
+  figureId        String             @unique
+  createdAt       DateTime           @default(now())
+  versions        CharacterVersion[]
+
+  @@index([familyId])
+}
+
+model CharacterVersion {
+  id                String    @id @default(cuid())
+  characterId       String
+  character         Character @relation(fields: [characterId], references: [id])
+  ageStage          String
+  outfit            String
+  heightNote        String
+  isCurrent         Boolean   @default(false)
+  referenceAssetIds String[]
+  createdAt         DateTime  @default(now())
+
+  @@index([characterId])
+}
+
+model World {
+  id          String   @id @default(cuid())
+  familyId    String
+  family      Family   @relation(fields: [familyId], references: [id])
+  name        String
+  description String
+  createdAt   DateTime @default(now())
+
+  @@index([familyId])
+}
+
+model Lesson {
+  id        String   @id @default(cuid())
+  familyId  String
+  family    Family   @relation(fields: [familyId], references: [id])
+  title     String
+  guidance  String
+  createdAt DateTime @default(now())
+  stories   Story[]
+
+  @@index([familyId])
+}
+
+model Memory {
+  id        String   @id @default(cuid())
+  familyId  String
+  family    Family   @relation(fields: [familyId], references: [id])
+  childId   String?
+  child     Child?   @relation(fields: [childId], references: [id])
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([familyId])
+}
+
+model Settings {
+  id                     String   @id @default(cuid())
+  familyId               String   @unique
+  family                 Family   @relation(fields: [familyId], references: [id])
+  enabledContextSources  String[]
+  locationLabel          String?
+  latitude               Float?
+  longitude              Float?
+  updatedAt              DateTime @updatedAt
+}
+
+model Story {
+  id         String          @id @default(cuid())
+  familyId   String
+  family     Family          @relation(fields: [familyId], references: [id])
+  childId    String
+  child      Child           @relation(fields: [childId], references: [id])
+  lessonId   String?
+  lesson     Lesson?         @relation(fields: [lessonId], references: [id])
+  title      String?
+  status     StoryStatus     @default(GENERATING)
+  promptJson Json
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  scenes     Scene[]
+  assets     Asset[]
+  jobs       GenerationJob[]
+  feedback   Feedback[]
+  vocabWords VocabWord[]
+  prints     PrintEdition[]
+  downloads  Download[]
+
+  @@index([familyId])
+  @@index([childId])
+}
+
+model Scene {
+  id           String      @id @default(cuid())
+  storyId      String
+  story        Story       @relation(fields: [storyId], references: [id])
+  position     Int
+  text         String
+  imagePrompt  String
+  imageAssetId String?
+  imageAsset   Asset?      @relation("SceneImage", fields: [imageAssetId], references: [id])
+  choiceJson   Json?
+  audio        SceneAudio?
+
+  @@unique([storyId, position])
+}
+
+model SceneAudio {
+  id             String  @id @default(cuid())
+  sceneId        String  @unique
+  scene          Scene   @relation(fields: [sceneId], references: [id])
+  assetId        String?
+  voiceProfileId String?
+}
+
+model VoiceProfile {
+  id       String  @id @default(cuid())
+  familyId String
+  label    String
+  notes    String?
+}
+
+model Asset {
+  id         String    @id @default(cuid())
+  familyId   String
+  family     Family    @relation(fields: [familyId], references: [id])
+  storyId    String?
+  story      Story?    @relation(fields: [storyId], references: [id])
+  kind       AssetKind
+  storageKey String
+  mimeType   String
+  createdAt  DateTime  @default(now())
+  scenes     Scene[]   @relation("SceneImage")
+
+  @@index([familyId])
+  @@index([storyId])
+}
+
+model PrintEdition {
+  id        String   @id @default(cuid())
+  storyId   String
+  story     Story    @relation(fields: [storyId], references: [id])
+  assetId   String?
+  createdAt DateTime @default(now())
+}
+
+model GenerationJob {
+  id        String   @id @default(cuid())
+  familyId  String
+  family    Family   @relation(fields: [familyId], references: [id])
+  storyId   String?
+  story     Story?   @relation(fields: [storyId], references: [id])
+  step      String
+  model     String
+  costCents Int
+  metaJson  Json?
+  createdAt DateTime @default(now())
+
+  @@index([storyId])
+  @@index([familyId])
+}
+
+model Feedback {
+  id        String       @id @default(cuid())
+  familyId  String
+  family    Family       @relation(fields: [familyId], references: [id])
+  storyId   String
+  story     Story        @relation(fields: [storyId], references: [id])
+  childId   String
+  child     Child        @relation(fields: [childId], references: [id])
+  kind      FeedbackKind
+  note      String?
+  createdAt DateTime     @default(now())
+
+  @@index([storyId])
+  @@index([childId])
+}
+
+model VocabWord {
+  id           String   @id @default(cuid())
+  childId      String
+  child        Child    @relation(fields: [childId], references: [id])
+  word         String
+  storyId      String?
+  story        Story?   @relation(fields: [storyId], references: [id])
+  introducedAt DateTime @default(now())
+
+  @@unique([childId, word])
+}
+
+model Download {
+  id        String   @id @default(cuid())
+  familyId  String
+  storyId   String
+  story     Story    @relation(fields: [storyId], references: [id])
+  createdAt DateTime @default(now())
+}
